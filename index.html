@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>비품관리 앱</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+      margin: 0; background: #f4f6f8; color: #222;
+    }
+    header {
+      background: #2c3e50; color: #fff; padding: 14px 16px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    header h1 { font-size: 18px; margin: 0; }
+    #modeBadge {
+      font-size: 12px; padding: 4px 10px; border-radius: 12px;
+      background: #34495e;
+    }
+    #modeBadge.inventory { background: #e74c3c; }
+
+    nav {
+      display: flex; background: #fff; border-bottom: 1px solid #ddd;
+    }
+    nav button {
+      flex: 1; padding: 12px; border: none; background: none;
+      font-size: 14px; cursor: pointer; color: #555;
+    }
+    nav button.active { color: #2c3e50; font-weight: bold; border-bottom: 3px solid #2c3e50; }
+
+    .tab { display: none; padding: 16px; }
+    .tab.active { display: block; }
+
+    #reader { width: 100%; max-width: 420px; margin: 0 auto; border-radius: 8px; overflow: hidden; }
+
+    .mode-toggle { display: flex; gap: 8px; max-width: 420px; margin: 12px auto; }
+    .mode-toggle button {
+      flex: 1; padding: 10px; border-radius: 6px; border: 1px solid #ccc;
+      background: #fff; cursor: pointer; font-size: 14px;
+    }
+    .mode-toggle button.selected { background: #2c3e50; color: #fff; border-color: #2c3e50; }
+    .mode-toggle button.selected.inventory-btn { background: #e74c3c; border-color: #e74c3c; }
+
+    #resultCard {
+      max-width: 420px; margin: 16px auto; background: #fff; border-radius: 10px;
+      padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); display: none;
+    }
+    #resultCard.ok { border-left: 6px solid #27ae60; }
+    #resultCard.err { border-left: 6px solid #e74c3c; }
+    #resultCard h2 { margin: 0 0 8px; font-size: 17px; }
+    #resultCard table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    #resultCard td { padding: 4px 2px; border-bottom: 1px solid #eee; }
+    #resultCard td.label { color: #888; width: 90px; }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 500px; margin: 0 auto; }
+    .form-grid .full { grid-column: 1 / -1; }
+    .form-grid label { display: block; font-size: 13px; color: #555; margin-bottom: 4px; }
+    .form-grid input, .form-grid select, .form-grid textarea {
+      width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px;
+    }
+    .btn {
+      display: inline-block; padding: 10px 18px; background: #2c3e50; color: #fff;
+      border: none; border-radius: 6px; cursor: pointer; font-size: 14px; margin-top: 12px;
+    }
+    .btn.green { background: #27ae60; }
+    .btn.red { background: #e74c3c; }
+    .btn:disabled { background: #aaa; cursor: not-allowed; }
+
+    table.list { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }
+    table.list th, table.list td { padding: 8px; border-bottom: 1px solid #eee; text-align: left; }
+    table.list th { background: #f0f2f5; position: sticky; top: 0; }
+
+    #labelPreview {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 10px; margin-top: 16px;
+    }
+    .label-item {
+      border: 1px dashed #999; border-radius: 6px; padding: 8px; text-align: center; background: #fff;
+    }
+    .label-item .qrbox { display: flex; justify-content: center; margin-bottom: 6px; }
+    .label-item .name { font-size: 12px; font-weight: bold; }
+    .label-item .id { font-size: 11px; color: #666; }
+
+    /* 모달 */
+    .modal-bg {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+      align-items: center; justify-content: center; z-index: 100;
+    }
+    .modal-bg.show { display: flex; }
+    .modal-box {
+      background: #fff; padding: 20px; border-radius: 10px; width: 260px; text-align: center;
+    }
+    .modal-box input { width: 100%; padding: 10px; font-size: 20px; text-align: center; margin: 12px 0; border: 1px solid #ccc; border-radius: 6px; }
+    .modal-actions { display: flex; gap: 8px; }
+    .modal-actions button { flex: 1; }
+
+    #toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: #2c3e50; color: #fff; padding: 10px 18px; border-radius: 20px;
+      font-size: 13px; display: none; z-index: 200;
+    }
+
+    @media print {
+      header, nav, #reader, .mode-toggle, #resultCard, .no-print { display: none !important; }
+      #labelPreview { grid-template-columns: repeat(3, 1fr); }
+      .label-item { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📦 비품관리 앱</h1>
+  <span id="modeBadge">일반 모드</span>
+</header>
+
+<nav>
+  <button id="navScan" class="active" onclick="showTab('scan')">QR 스캔</button>
+  <button id="navRegister" onclick="showTab('register')">비품 등록</button>
+  <button id="navLabel" onclick="showTab('label')">QR/라벨</button>
+</nav>
+
+<!-- 스캔 탭 -->
+<div id="tab-scan" class="tab active">
+  <div class="mode-toggle">
+    <button id="btnNormalMode" class="selected" onclick="switchMode('normal')">일반 조회</button>
+    <button id="btnInventoryMode" class="inventory-btn" onclick="switchMode('inventory')">재물조사</button>
+  </div>
+
+  <div id="cameraStartBox" style="max-width:420px;margin:0 auto;text-align:center;">
+    <button class="btn" id="btnStartCamera" onclick="startScanner()">📷 카메라 시작</button>
+  </div>
+  <div id="reader"></div>
+  <div id="cameraError" style="max-width:420px;margin:10px auto;color:#e74c3c;font-size:13px;white-space:pre-wrap;"></div>
+
+  <div id="resultCard">
+    <h2 id="resultTitle"></h2>
+    <table id="resultTable"></table>
+  </div>
+</div>
+
+<!-- 등록 탭 -->
+<div id="tab-register" class="tab">
+  <div class="form-grid">
+    <div><label>비품명 *</label><input id="f-name"></div>
+    <div><label>분류</label><input id="f-category"></div>
+    <div><label>모델명/규격</label><input id="f-spec"></div>
+    <div><label>취득일</label><input id="f-acquireDate" type="date"></div>
+    <div><label>보관장소</label><input id="f-location"></div>
+    <div><label>담당자</label><input id="f-manager"></div>
+    <div>
+      <label>상태</label>
+      <select id="f-status">
+        <option>정상</option><option>파손</option><option>수리중</option><option>폐기</option>
+      </select>
+    </div>
+    <div class="full"><label>비고</label><textarea id="f-note" rows="2"></textarea></div>
+  </div>
+  <div style="max-width:500px;margin:0 auto;">
+    <button class="btn green" onclick="submitRegister()">등록하기</button>
+  </div>
+</div>
+
+<!-- QR/라벨 탭 -->
+<div id="tab-label" class="tab">
+  <div class="no-print" style="margin-bottom:10px;">
+    <button class="btn" onclick="loadAllItems()">목록 새로고침</button>
+    <button class="btn green" onclick="generateSelectedLabels()">선택 항목 QR생성</button>
+    <button class="btn" onclick="window.print()">인쇄</button>
+  </div>
+  <div class="no-print" style="max-height:300px; overflow:auto; border:1px solid #ddd;">
+    <table class="list" id="itemTable">
+      <thead>
+        <tr><th><input type="checkbox" id="checkAll" onclick="toggleAll(this)"></th>
+        <th>관리번호</th><th>비품명</th><th>분류</th><th>보관장소</th></tr>
+      </thead>
+      <tbody id="itemTableBody"></tbody>
+    </table>
+  </div>
+
+  <div id="labelPreview"></div>
+</div>
+
+<!-- 재물조사 비밀번호 모달 -->
+<div class="modal-bg" id="pwModal">
+  <div class="modal-box">
+    <div>🔒 재물조사 비밀번호</div>
+    <input type="password" id="pwInput" maxlength="4" inputmode="numeric" placeholder="****">
+    <div class="modal-actions">
+      <button class="btn" onclick="closePwModal()">취소</button>
+      <button class="btn red" onclick="confirmPassword()">확인</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  var currentMode = 'normal'; // 'normal' | 'inventory'
+  var html5QrCode;
+  var isProcessing = false;
+  var allItemsCache = [];
+
+  // ---------- 탭 전환 ----------
+  function showTab(name) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    document.getElementById('nav' + capitalize(name)).classList.add('active');
+
+    if (name === 'label') loadAllItems();
+  }
+  function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  // ---------- 모드 전환 ----------
+  function switchMode(mode) {
+    if (mode === 'inventory') {
+      document.getElementById('pwInput').value = '';
+      document.getElementById('pwModal').classList.add('show');
+    } else {
+      currentMode = 'normal';
+      updateModeUI();
+    }
+  }
+  function closePwModal() {
+    document.getElementById('pwModal').classList.remove('show');
+  }
+  function confirmPassword() {
+    var pw = document.getElementById('pwInput').value;
+    google.script.run.withSuccessHandler(function (ok) {
+      if (ok) {
+        currentMode = 'inventory';
+        updateModeUI();
+        closePwModal();
+        showToast('재물조사 모드 시작 (연속 스캔)');
+      } else {
+        showToast('비밀번호가 올바르지 않습니다.');
+      }
+    }).verifyInventoryPassword(pw);
+  }
+  function updateModeUI() {
+    var badge = document.getElementById('modeBadge');
+    var nb = document.getElementById('btnNormalMode');
+    var ib = document.getElementById('btnInventoryMode');
+    if (currentMode === 'inventory') {
+      badge.textContent = '🔴 재물조사 모드';
+      badge.classList.add('inventory');
+      nb.classList.remove('selected');
+      ib.classList.add('selected');
+    } else {
+      badge.textContent = '일반 모드';
+      badge.classList.remove('inventory');
+      ib.classList.remove('selected');
+      nb.classList.add('selected');
+    }
+  }
+
+  // ---------- QR 스캐너 ----------
+  window.onload = function () {
+    html5QrCode = new Html5Qrcode('reader');
+    // 브라우저 자동재생/권한 정책 때문에 자동 시작하지 않고
+    // 사용자가 "카메라 시작" 버튼을 눌러야 시작되도록 함
+  };
+
+  function showCameraError(msg) {
+    document.getElementById('cameraError').textContent = msg;
+  }
+
+  function startScanner() {
+    showCameraError('');
+    var errBox = document.getElementById('cameraError');
+    errBox.textContent = '카메라 목록 확인 중...';
+
+    if (!window.isSecureContext) {
+      showCameraError('⚠️ 이 페이지가 HTTPS(보안 연결)로 열리지 않았습니다. 배포된 웹앱 URL(.../exec)로 접속해주세요.');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showCameraError('⚠️ 이 브라우저는 카메라 접근을 지원하지 않습니다. Chrome/Safari 최신 버전을 사용해주세요.');
+      return;
+    }
+
+    Html5Qrcode.getCameras().then(function (devices) {
+      if (!devices || devices.length === 0) {
+        showCameraError('⚠️ 사용 가능한 카메라를 찾을 수 없습니다.');
+        return;
+      }
+      errBox.textContent = '';
+      html5QrCode.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: 250 },
+        onScanSuccess,
+        onScanError
+      ).then(function () {
+        document.getElementById('btnStartCamera').style.display = 'none';
+      }).catch(function (err) {
+        showCameraError('❌ 카메라 시작 실패: ' + err);
+      });
+    }).catch(function (err) {
+      showCameraError('❌ 카메라 권한이 거부되었거나 접근할 수 없습니다.\n브라우저 주소창의 자물쇠 아이콘 → 카메라 권한을 "허용"으로 변경 후 새로고침 해주세요.\n\n(상세: ' + err + ')');
+    });
+  }
+
+  function onScanError(err) { /* 무시 (프레임마다 스캔 실패는 정상 동작) */ }
+
+  function onScanSuccess(decodedText) {
+    if (isProcessing) return; // 중복 스캔 방지
+    isProcessing = true;
+
+    if (currentMode === 'inventory') {
+      google.script.run.withSuccessHandler(handleResult).updateInventoryDate(decodedText);
+    } else {
+      google.script.run.withSuccessHandler(handleResult).lookupItem(decodedText);
+    }
+  }
+
+  function handleResult(res) {
+    var card = document.getElementById('resultCard');
+    var title = document.getElementById('resultTitle');
+    var table = document.getElementById('resultTable');
+    card.style.display = 'block';
+
+    if (res.success) {
+      card.classList.remove('err'); card.classList.add('ok');
+      var it = res.item;
+      title.textContent = (currentMode === 'inventory' ? '✅ 재물조사 완료 - ' : '📦 ') + it['비품명'];
+      table.innerHTML = [
+        row('관리번호', it['관리번호']),
+        row('분류', it['분류']),
+        row('모델명/규격', it['모델명/규격']),
+        row('보관장소', it['보관장소']),
+        row('담당자', it['담당자']),
+        row('상태', it['상태']),
+        row('재물조사일', it['재물조사일'] || '-')
+      ].join('');
+    } else {
+      card.classList.remove('ok'); card.classList.add('err');
+      title.textContent = '❌ 조회 실패';
+      table.innerHTML = row('메시지', res.message);
+    }
+
+    // 잠시 후 다음 스캔 재개 (연속 스캔)
+    setTimeout(function () { isProcessing = false; }, 1500);
+  }
+
+  function row(label, value) {
+    return '<tr><td class="label">' + label + '</td><td>' + (value || '-') + '</td></tr>';
+  }
+
+  function showToast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(function () { t.style.display = 'none'; }, 2000);
+  }
+
+  // ---------- 비품 등록 ----------
+  function submitRegister() {
+    var name = document.getElementById('f-name').value.trim();
+    if (!name) { showToast('비품명을 입력해주세요.'); return; }
+
+    var form = {
+      name: name,
+      category: document.getElementById('f-category').value,
+      spec: document.getElementById('f-spec').value,
+      acquireDate: document.getElementById('f-acquireDate').value,
+      location: document.getElementById('f-location').value,
+      manager: document.getElementById('f-manager').value,
+      status: document.getElementById('f-status').value,
+      note: document.getElementById('f-note').value
+    };
+
+    google.script.run.withSuccessHandler(function (res) {
+      if (res.success) {
+        showToast('등록 완료: ' + res.item['관리번호']);
+        document.querySelectorAll('.form-grid input, .form-grid textarea').forEach(el => el.value = '');
+      }
+    }).registerItem(form);
+  }
+
+  // ---------- QR/라벨 ----------
+  function loadAllItems() {
+    google.script.run.withSuccessHandler(function (items) {
+      allItemsCache = items;
+      var body = document.getElementById('itemTableBody');
+      body.innerHTML = items.map(function (it, idx) {
+        return '<tr><td><input type="checkbox" class="item-check" data-idx="' + idx + '"></td>' +
+          '<td>' + it['관리번호'] + '</td><td>' + it['비품명'] + '</td>' +
+          '<td>' + (it['분류']||'') + '</td><td>' + (it['보관장소']||'') + '</td></tr>';
+      }).join('');
+    }).getAllItems();
+  }
+
+  function toggleAll(cb) {
+    document.querySelectorAll('.item-check').forEach(el => el.checked = cb.checked);
+  }
+
+  function generateSelectedLabels() {
+    var checked = document.querySelectorAll('.item-check:checked');
+    if (checked.length === 0) { showToast('선택된 비품이 없습니다.'); return; }
+
+    var preview = document.getElementById('labelPreview');
+    preview.innerHTML = '';
+
+    checked.forEach(function (cb) {
+      var it = allItemsCache[cb.dataset.idx];
+      var div = document.createElement('div');
+      div.className = 'label-item';
+      var qrBox = document.createElement('div');
+      qrBox.className = 'qrbox';
+      div.appendChild(qrBox);
+
+      var nameEl = document.createElement('div');
+      nameEl.className = 'name';
+      nameEl.textContent = it['비품명'];
+      div.appendChild(nameEl);
+
+      var idEl = document.createElement('div');
+      idEl.className = 'id';
+      idEl.textContent = it['관리번호'];
+      div.appendChild(idEl);
+
+      preview.appendChild(div);
+
+      new QRCode(qrBox, {
+        text: it['관리번호'],
+        width: 100,
+        height: 100
+      });
+    });
+
+    showToast(checked.length + '개 QR 생성 완료');
+  }
+</script>
+
+</body>
+</html>
